@@ -1,5 +1,7 @@
 # Mon PCC
 
+👉 **Ouvrir l’application : [rodtrip2.github.io/mon-pcc](https://rodtrip2.github.io/mon-pcc/)**
+
 **Préparer son plan de crise conjoint, pas à pas, sur son téléphone. Gratuit, sans compte, sans serveur.**
 
 Mon PCC est une application web installable (PWA) qui guide la rédaction d’un
