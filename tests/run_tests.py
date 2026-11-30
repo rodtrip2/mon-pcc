@@ -345,6 +345,28 @@ def imported_backup_is_sanitized(ctx, page, errors):
     assert 'javascript:' not in page.content()
 
 
+@test
+def feedback_link_with_warning(ctx, page, errors):
+    """« Donner mon avis » : en bas de page et dans À propos, avertissement avant d'ouvrir Framaforms."""
+    for lang, label in (('fr', 'Donner mon avis (anonyme)'), ('en', 'Give feedback (anonymous)')):
+        c = ctx.browser.new_context(**(FR if lang == 'fr' else EN), viewport={'width': 390, 'height': 844})
+        p = c.new_page()
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        c.route('https://framaforms.org/**', lambda r: r.fulfill(body='ok', content_type='text/html'))
+        p.goto(BASE + '#/apropos')
+        p.wait_for_timeout(300)
+        assert p.locator('.footer a[data-act=avis]').inner_text() == label
+        assert p.locator('#app a[data-act=avis]').count() == 1
+        p.click('.footer a[data-act=avis]')
+        assert p.is_visible('#modal')
+        assert 'Framaforms' in p.inner_text('#modal')
+        assert len(c.pages) == 1  # rien n'est ouvert avant d'avoir accepté
+        with c.expect_page() as pg:
+            p.click('#modal button[value=ok]')
+        pg.value.wait_for_url('**/mon-pcc-donner-mon-avis-*')
+        c.close()
+
+
 def main():
     failed = 0
     with sync_playwright() as pw:

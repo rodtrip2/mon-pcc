@@ -86,6 +86,22 @@ function scheduleSave(content = true) {
   }, 350);
 }
 
+/** Formulaire d'avis anonyme (Framaforms, en français) : ouvert seulement après un avertissement */
+const AVIS_URL = 'https://framaforms.org/mon-pcc-donner-mon-avis-1796075842';
+const avisLinkHTML = (cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${AVIS_URL}" data-act="avis" target="_blank" rel="noopener noreferrer">${tr('Donner mon avis (anonyme)', 'Give feedback (anonymous)')}</a>`;
+
+async function openAvis() {
+  const ok = await modal({
+    title: tr('Donner mon avis', 'Give feedback'),
+    body: `<p>${tr('Le formulaire s’ouvre sur <strong>Framaforms</strong>, un service associatif, gratuit et sans publicité. Il est <strong>anonyme</strong> : aucune question n’est obligatoire et aucun nom n’est demandé.', 'The form opens on <strong>Framaforms</strong>, a free, ad-free service run by a non-profit. It is <strong>anonymous</strong>: no question is required and no name is asked.')}</p>
+      <p>${tr('Rien de mon plan n’est envoyé. Je n’écris rien sur ma santé ni sur ma situation personnelle.', 'Nothing from my plan is sent. I do not write anything about my health or personal situation.')}</p>
+      ${LANG === 'en' ? '<p class="small">The form is in French.</p>' : ''}
+      <p class="small">${tr('Ce formulaire n’est pas lu en direct. Si ça ne va pas, les numéros d’aide sont dans', 'This form is not read in real time. If I am not OK, help numbers are in')} <a href="#/ressources">${tr('Ressources', 'Resources')}</a>.</p>`,
+    ok: tr('Ouvrir le formulaire', 'Open the form'),
+  });
+  if (ok) window.open(AVIS_URL, '_blank', 'noopener,noreferrer');
+}
+
 function modal({ title, body, ok = tr('Continuer', 'Continue'), cancel = tr('Annuler', 'Cancel'), danger = false }) {
   return new Promise((resolve) => {
     const d = $('#modal');
@@ -2643,6 +2659,11 @@ function renderAbout() {
       <a class="btn btn-secondary" href="https://github.com/rodtrip2/mon-pcc" target="_blank" rel="noopener noreferrer">${tr('Voir le projet sur GitHub ↗', 'See the project on GitHub ↗')}</a>
     </section>
     <section class="card">
+      <h2>${tr('Donner mon avis', 'Give feedback')}</h2>
+      <p>${tr('Mon PCC ne mesure pas son audience : vos retours sont le seul moyen de savoir ce qui aide et ce qu’il faut améliorer. Le formulaire est anonyme et prend deux minutes.', 'Mon PCC does not track its visitors: your feedback is the only way to know what helps and what to improve. The form is anonymous and takes two minutes.')}</p>
+      ${avisLinkHTML('btn btn-secondary')}
+    </section>
+    <section class="card">
       <h2>${tr('Le plan de crise conjoint', 'The joint crisis plan')}</h2>
       <p>${tr('Le PCC est une forme de déclaration anticipée en santé mentale. Il résulte d’une décision partagée entre la personne concernée, un·e professionnel·le et, si elle le souhaite, ses proches. Ses bénéfices ont été étudiés : meilleure alliance thérapeutique, moins d’hospitalisations sous contrainte, meilleure qualité de vie.', 'A joint crisis plan is a form of advance statement in mental health. It is the result of a shared decision between the person concerned, a professional and, if they wish, the people close to them. Its benefits have been studied: a better therapeutic relationship, fewer compulsory admissions, better quality of life.')}</p>
       <p>${tr('Pour en savoir plus, se former gratuitement (e-learning) ou télécharger le formulaire officiel :', 'To find out more, take free online training (in French) or download the official form:')} <a href="${SOURCE.url}" target="_blank" rel="noopener">plandecriseconjoint.ch</a>.</p>
@@ -2678,6 +2699,7 @@ function renderPrivacy() {
         <li>${tr('Les photos, vidéos et sons de ma <strong>boîte à outils</strong> restent sur ce téléphone (chiffrés si j’ai mis un code). Ils ne figurent jamais dans le plan imprimé ou envoyé : seuls leurs titres et les liens y apparaissent.', 'The photos, videos and sounds in my <strong>toolbox</strong> stay on this phone (encrypted if I set a code). They never appear in the printed or sent plan: only their titles and links do.')}</li>
         <li>${tr('Si mon téléphone le permet, je peux <strong>choisir des contacts</strong> dans mon carnet : seuls ceux que je coche sont ajoutés (nom et numéro), le reste de mon carnet n’est jamais lu.', 'If my phone allows it, I can <strong>choose contacts</strong> from my address book: only the ones I tick are added (name and number); the rest of my address book is never read.')}</li>
         <li>${tr('Je peux <strong>protéger</strong> mon plan par un code (chiffrement AES-256) et <strong>tout effacer</strong> à tout moment dans les Réglages.', 'I can <strong>protect</strong> my plan with a code (AES-256 encryption) and <strong>delete everything</strong> at any time in Settings.')}</li>
+        <li>${tr('Le lien « Donner mon avis » ouvre, après un avertissement, un formulaire anonyme sur <strong>Framaforms</strong> (association Framasoft). Rien de mon plan n’y est transmis : seul ce que j’écris dans le formulaire est envoyé.', 'The “Give feedback” link opens, after a warning, an anonymous form on <strong>Framaforms</strong> (run by the non-profit Framasoft). Nothing from my plan is sent: only what I type in the form.')}</li>
       </ul>
     </section>
     <section class="card">
@@ -2915,7 +2937,8 @@ function renderChrome() {
   const mb = $('#menu-btn .sr-only'); if (mb) mb.textContent = 'Menu';
   $('.footer').innerHTML = `
     <p>${tr('D’après le', 'Based on the')} <a href="https://plandecriseconjoint.ch/" target="_blank" rel="noopener">${tr('Plan de Crise Conjoint', 'Joint Crisis Plan')}</a> (Ferrari, Suter, Martino, 2026) © Haute École de la Santé La Source.<a class="cc-badge" href="${tr('https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr', 'https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en')}" target="_blank" rel="noopener license"><img src="icons/cc-by-nc-sa.svg" alt="${tr('Licence Creative Commons BY-NC-SA 4.0', 'Creative Commons BY-NC-SA 4.0 licence')}" width="88" height="31"></a> ${tr('Projet indépendant, gratuit et non commercial.', 'Independent, free and non-commercial project.')}</p>
-    <p><a href="#/professionnels">${tr('Professionnel·les', 'Professionals')}</a> · <a href="#/apropos">${tr('À propos', 'About')}</a> · <a href="#/confidentialite">${tr('Confidentialité', 'Privacy')}</a> · <a href="https://github.com/rodtrip2/mon-pcc" target="_blank" rel="noopener noreferrer">GitHub</a></p>`;
+    <p><a href="#/professionnels">${tr('Professionnel·les', 'Professionals')}</a> · <a href="#/apropos">${tr('À propos', 'About')}</a> · <a href="#/confidentialite">${tr('Confidentialité', 'Privacy')}</a> · <a href="https://github.com/rodtrip2/mon-pcc" target="_blank" rel="noopener noreferrer">GitHub</a></p>
+    <p>${avisLinkHTML()}</p>`;
   $('#exercise')?.setAttribute('aria-label', tr('Exercice', 'Exercise'));
   $('#qr-full')?.setAttribute('aria-label', tr('QR code de Mon PCC', 'Mon PCC QR code'));
   $('#sigpad')?.setAttribute('aria-label', 'Signature');
@@ -3525,6 +3548,7 @@ document.addEventListener('click', async (e) => {
       toast(tr('Langue : français.', 'Language: English.'));
       break;
     case 'menu': openMenu(); break;
+    case 'avis': e.preventDefault(); openAvis(); break;
     case 'menu-close': closeMenu(); break;
     default: break;
   }
