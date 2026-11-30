@@ -89,5 +89,8 @@ Mon PCC est une application web installable (PWA), gratuite et sans serveur, qui
 
 - Vérifier la syntaxe des modules avec `node --input-type=module --check < js/fichier.js` (un simple `node --check` ne détecte pas toutes les erreurs).
 - Tester chaque changement dans un navigateur à la taille d'un téléphone (Playwright, 390 × 844), en version adulte **et** ado, sans erreur dans la console. Lancer `tests/run_tests.py` (aussi exécuté par GitHub à chaque envoi) et y ajouter un test pour chaque nouvelle fonctionnalité.
-- Messages de commit en français. Pousser sur `main` : GitHub Pages publie depuis la racine de `main`.
+- Messages de commit en français. **Ne jamais pousser sur `main`** : elle est protégée. Travailler sur une branche, puis ouvrir une demande de fusion (PR) vers `main`.
+- Une PR ne peut être fusionnée que si les tests « e2e » réussissent. Le porteur du projet relit et fusionne lui-même, **uniquement en « Squash and merge »** : GitHub signe alors le changement (signature obligatoire sur `main`). Pas d'approbation exigée, puisqu'on ne peut pas approuver sa propre PR.
+- Ne jamais demander ni utiliser la clé privée du porteur du projet : la signature vient de GitHub au moment de la fusion.
+- GitHub Pages publie depuis la racine de `main`, donc le site n'est mis à jour qu'après la fusion.
 - Mettre à jour le README quand une fonctionnalité change, et **ce fichier quand une décision est prise**.
