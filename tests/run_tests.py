@@ -325,6 +325,26 @@ def lock_screen_wallpaper_and_note(ctx, page, errors):
     assert 'Ma référente' in page.inner_text('#fond-ecran')
 
 
+@test
+def imported_backup_is_sanitized(ctx, page, errors):
+    """Une sauvegarde modifiée ne doit garder que les liens http(s) et les fichiers photo, vidéo ou son."""
+    import tempfile, os
+    bk = {'app': 'mon-pcc', 'plan': {'version': 1, 'data': {'version': 'adulte', 'boiteOutils': [
+        {'kind': 'lien', 'url': 'javascript:alert(1)', 'title': 'piège'},
+        {'kind': 'lien', 'url': 'https://example.org/', 'title': 'ok'}]}},
+        'media': [{'id': 'm1', 'data': 'data:text/html;base64,PHNjcmlwdD4='}]}
+    f = os.path.join(tempfile.mkdtemp(), 'sauvegarde.json')
+    open(f, 'w').write(json.dumps(bk))
+    page.goto(BASE + '#/reglages')
+    page.set_input_files('input[data-act=import]', f)
+    wait_until(page, '!!JSON.parse(localStorage.getItem("monpcc.v1") || "{}").plan')
+    items = page.evaluate('JSON.parse(localStorage.getItem("monpcc.v1")).plan.data.boiteOutils')
+    assert [i['url'] for i in items] == ['https://example.org/']
+    page.goto(BASE + '#/boite-outils')
+    page.wait_for_timeout(200)
+    assert 'javascript:' not in page.content()
+
+
 def main():
     failed = 0
     with sync_playwright() as pw:

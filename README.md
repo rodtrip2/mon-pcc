@@ -48,6 +48,8 @@ un·e professionnel·le qui l’accompagne et, si elle le souhaite, ses proches.
 - Effacement complet et sauvegarde/restauration depuis les Réglages.
 - Avertissement avant tout envoi (données de santé).
 - Politique de sécurité du contenu stricte (`default-src 'self'`), `no-referrer`.
+- Sauvegardes importées nettoyées : seuls les liens http(s) et les fichiers photo, vidéo ou son sont gardés.
+- Signalement des failles en privé : voir [SECURITY.md](SECURITY.md).
 
 L’éditeur n’ayant jamais accès aux données, il n’est pas responsable de traitement. Seul l’hébergeur (GitHub Pages) voit les données techniques de connexion lors du téléchargement des fichiers.
 
