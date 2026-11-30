@@ -1,0 +1,8 @@
+# Met à jour automatiquement les actions GitHub utilisées par les tests
+# (Mon PCC n'a aucune autre dépendance à surveiller).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

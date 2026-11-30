@@ -1275,6 +1275,23 @@ function normalizeUrl(v) {
   } catch { return null; }
 }
 
+/** Nettoie une sauvegarde importée : seuls les liens http(s) sont gardés (un fichier reçu peut avoir été modifié). */
+function sanitizeImportedPlan(p) {
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk).filter((x) => x !== undefined);
+    if (!v || typeof v !== 'object') return v;
+    if (v.kind === 'lien' && !normalizeUrl(v.url)) return undefined;
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (k === 'url' && typeof x === 'string') { const u = normalizeUrl(x); if (u) out[k] = u; continue; }
+      out[k] = walk(x);
+    }
+    return out;
+  };
+  return walk(p);
+}
+
 function addLink(href) {
   if (!href) return;
   const item = { kind: 'lien', url: href, title: '', added: new Date().toISOString() };
@@ -3060,11 +3077,15 @@ app.addEventListener('change', async (e) => {
     const obj = JSON.parse(await el.files[0].text());
     if (!obj || obj.app !== 'mon-pcc' || typeof obj.plan?.data !== 'object') throw new Error();
     if (hasData() && !(await modal({ title: tr('Remplacer mon plan ?', 'Replace my plan?'), body: `<p>${tr('Le plan actuellement enregistré sur ce téléphone sera remplacé par la sauvegarde.', 'The plan currently saved on this phone will be replaced by the backup.')}</p>`, ok: tr('Remplacer', 'Replace'), danger: true }))) return;
-    plan = obj.plan;
+    plan = sanitizeImportedPlan(obj.plan);
     applyVersion();
     await media.clear();
     forgetMediaURLs();
-    for (const m of obj.media || []) await media.put(media.dataURLToBlob(m.data), m.id);
+    for (const m of obj.media || []) {
+      // Seuls les photos, vidéos et sons sont acceptés : un fichier reçu peut avoir été modifié.
+      if (typeof m?.data !== 'string' || typeof m?.id !== 'string' || !/^data:(image\/(png|jpe?g|gif|webp|heic|heif|avif)|video\/[\w.+-]+|audio\/[\w.+-]+)[;,]/i.test(m.data)) continue;
+      await media.put(media.dataURLToBlob(m.data), m.id);
+    }
     await store.save(plan);
     toast(tr('Sauvegarde importée.', 'Backup imported.'));
     location.hash = '#/';
