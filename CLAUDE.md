@@ -45,6 +45,7 @@ Mon PCC est une application web installable (PWA), gratuite et sans serveur, qui
 - **Seule l'adresse de l'application est partagée** (QR, carte), jamais le plan.
 - **Sauvegardes importées = fichiers non fiables** : `sanitizeImportedPlan()` (`app.js`) ne garde que les liens http(s) et n'accepte que les médias photo, vidéo ou son. Tout nouveau champ contenant une adresse doit y passer.
 - **Dépôt GitHub** : tests avec droits en lecture seule, actions épinglées par empreinte (mises à jour par Dependabot), failles signalées en privé (`SECURITY.md`).
+- **Avis des utilisateur·rices** : seul moyen de connaître l'usage (pas de mesure d'audience). Lien « Donner mon avis (anonyme) » en bas de page et dans À propos vers le formulaire Framaforms du porteur du projet (`AVIS_URL` dans `app.js`), ouvert seulement après un avertissement (anonyme, rien du plan n'est envoyé, ne rien écrire sur sa santé, renvoi vers Ressources). Ne pas l'afficher dans le menu ni en fin de plan.
 - **Tout message masquable doit pouvoir être réaffiché.** Il faut l'ajouter à `hiddenWarnings()` et `resetWarnings()` dans `app.js`, qui alimentent Réglages › Messages et avertissements.
 
 ## 4. Choix techniques
