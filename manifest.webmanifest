@@ -44,8 +44,9 @@
       "url": "./#/crise",
       "icons": [
         {
-          "src": "icons/icon-192.png",
-          "sizes": "192x192"
+          "src": "icons/shortcut-crise-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
         }
       ]
     },

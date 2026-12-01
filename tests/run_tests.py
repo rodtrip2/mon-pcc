@@ -367,6 +367,49 @@ def feedback_link_with_warning(ctx, page, errors):
         c.close()
 
 
+@test
+def alert_someone_from_crisis_screen(ctx, page, errors):
+    """Prévenir un proche : message préparé, WhatsApp avec position, envoi groupé, pas de message aux numéros courts."""
+    for lang in ('fr', 'en'):
+        c = ctx.browser.new_context(**(FR if lang == 'fr' else EN), viewport={'width': 390, 'height': 844},
+                                    geolocation={'latitude': 47.5, 'longitude': -0.55}, permissions=['geolocation'])
+        c.route('https://wa.me/**', lambda r: r.fulfill(body='ok', content_type='text/html'))
+        p = c.new_page()
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        p.add_init_script("localStorage.setItem('monpcc.country', 'FR')")
+        seed(p, {'version': 'adulte', 'aide': {'proches': [{'nom': 'Julie', 'lien': 'sœur', 'tel': '06 12 34 56 78'},
+                                                          {'nom': 'Sam', 'tel': '07 11 22 33 44'}],
+                                               'garde': [{'nom': 'SAMU', 'tel': '15'}]}})
+        p.goto(BASE + '#/crise')
+        p.wait_for_timeout(300)
+        assert p.locator('[data-act=al-send][data-ch=sms]').count() == 2  # pas pour le 15
+        assert p.locator('[data-act=al-group]').count() == 0  # groupe pas encore choisi
+        p.goto(BASE + '#/prevenir')
+        p.fill('#al-msg', 'Test : appelle-moi')
+        p.check('input[name=al-app][value=whatsapp]')
+        p.check('input[name=al-grp] >> nth=0')
+        p.check('input[name=al-grp] >> nth=1')
+        p.check('input[data-act=al-pos]')
+        p.wait_for_timeout(600)
+        d = p.evaluate('JSON.parse(localStorage.getItem("monpcc.v1")).plan')
+        assert d['data']['alerte']['message'] == 'Test : appelle-moi'
+        assert d['contentUpdated'] == '2026-10-20T10:00:00.000Z'  # hors contenu signé
+        p.goto(BASE + '#/crise')
+        p.wait_for_timeout(300)
+        assert 'Julie' in p.inner_text('[data-act=al-group]') and 'Sam' in p.inner_text('[data-act=al-group]')
+        wait_until(p, '(document.getElementById("al-pos-state")?.textContent || "").length > 20')
+        p.click('[data-act=al-send][data-ch=whatsapp] >> nth=0')
+        p.wait_for_url('https://wa.me/**')
+        url = p.url
+        assert url.startswith('https://wa.me/33612345678?text=') and 'openstreetmap' in url and 'appelle-moi' in url, url
+        c.close()
+    # version ado : numéro repris du champ « comment »
+    seed(page, {'version': 'ado', 'information': [{'qui': 'Ma référente', 'comment': '07 11 22 33 44'}]})
+    page.goto(BASE + '#/crise')
+    page.wait_for_timeout(300)
+    assert page.locator('[data-act=al-send]').count() == 1
+
+
 def main():
     failed = 0
     with sync_playwright() as pw:

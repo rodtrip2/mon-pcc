@@ -206,6 +206,7 @@ function route() {
     case 'boite-outils': renderToolbox(arg === 'etape'); break;
     case 'crise': renderCrisis(); break;
     case 'ecran-verrouille': renderLockscreen(); break;
+    case 'prevenir': renderAlertSettings(); break;
     case 'versions': renderVersions(arg); break;
     case 'entretien': renderTalk(); break;
     case 'professionnels': renderPros(); break;
@@ -595,7 +596,7 @@ const crisisOpenPref = () => { try { return localStorage.getItem(CRISIS_OPEN) ==
 function crisisSubset(d) {
   const keep = ['citation', 'lien', 'exercice'];
   return {
-    version: d.version, strategies: d.strategies, aide: d.aide, information: d.information,
+    version: d.version, strategies: d.strategies, aide: d.aide, information: d.information, alerte: d.alerte,
     boiteOutils: (d.boiteOutils || []).filter((it) => keep.includes(it.kind))
       .map(({ kind, text, author, url, title, ex }) => ({ kind, text, author, url, title, ex })),
   };
@@ -629,6 +630,171 @@ function crisisPeople(d) {
 }
 /** Stratégies, dans l'ordre : moi, entourage, professionnel·les */
 const crisisStrategies = (d) => ['moi', 'entourage', 'pros'].flatMap((k) => (d.strategies?.[k] || []).filter((x) => x && x.trim()));
+
+/* ---------- prévenir un proche (depuis « Ça ne va pas ») ----------
+   Mon PCC ouvre la messagerie avec le message déjà écrit : c'est la personne
+   qui touche « Envoyer ». Réglages dans plan.data.alerte (hors contenu signé). */
+
+const DIAL = { FR: '33', BE: '32', CH: '41', GB: '44', IE: '353', US: '1', CA: '1', QC: '1', AU: '61', NZ: '64' };
+const DEFAULT_ALERT = () => tr('Ça ne va pas en ce moment. Tu peux m’appeler ?', 'I’m not OK right now. Can you call me?');
+const ALERT_EXAMPLES = () => [
+  tr('Ça ne va pas en ce moment. Tu peux m’appeler ?', 'I’m not OK right now. Can you call me?'),
+  tr('J’ai besoin de toi. Tu peux venir ?', 'I need you. Can you come over?'),
+  tr('Je ne vais pas bien. Je t’écris parce que c’est plus facile que de parler.', 'I’m not doing well. I’m texting because it’s easier than talking.'),
+  tr('C’est le moment dont on a parlé pour mon plan de crise. Tu peux me rappeler ?', 'This is the moment we talked about for my crisis plan. Can you call me back?'),
+  tr('Je suis en crise. Je préfère un message plutôt qu’un appel.', 'I’m in crisis. I’d rather have a message than a call.'),
+];
+const ALERT_APPS = () => [
+  ['sms', '✉', tr('SMS', 'Text message (SMS)')],
+  ['whatsapp', '🟢', 'WhatsApp'],
+  ['share', '↗', tr('Autre application (Signal, Telegram…)', 'Another app (Signal, Telegram…)')],
+];
+function alertOpts(d) {
+  const a = d?.alerte || {};
+  return { message: (a.message || '').trim(), groupe: a.groupe || [], position: !!a.position, apps: a.apps?.length ? a.apps : ['sms'] };
+}
+const alertCfg = () => (plan.data.alerte ??= {});
+const telDigits = (t) => String(t || '').replace(/[^\d+]/g, '');
+/** On peut écrire à ce numéro (pas aux numéros courts comme le 15 ou le 112) */
+const canText = (p) => telDigits(p.tel).replace('+', '').length >= 8;
+const personKey = (p) => `${(p.nom || '').trim()}|${telDigits(p.tel)}`;
+/** Numéro au format international sans « + » (pour WhatsApp), ou null */
+function intlNumber(t) {
+  const n = telDigits(t);
+  if (n.startsWith('+')) return n.slice(1);
+  if (n.startsWith('00')) return n.slice(2);
+  const c = DIAL[COUNTRY];
+  if (!c) return null;
+  if (c === '1') return n.length === 10 ? '1' + n : (n.length === 11 && n[0] === '1' ? n : null);
+  return n.startsWith('0') ? c + n.slice(1) : null;
+}
+const alertGroup = (d) => { const keys = alertOpts(d).groupe; return crisisPeople(d).filter((p) => canText(p) && keys.includes(personKey(p))); };
+
+/* Position : demandée seulement si la personne a activé l'option, jamais enregistrée */
+let crisisPos = null; // { lat, lon, at }
+let crisisPosState = 'off'; // off | wait | ok | fail
+let crisisPosUse = true; // case « ajouter ma position » de l'écran de crise
+function requestCrisisPosition() {
+  if (!navigator.geolocation) { crisisPosState = 'fail'; return showPosState(); }
+  if (crisisPos && Date.now() - crisisPos.at < 5 * 60e3) { crisisPosState = 'ok'; return showPosState(); }
+  crisisPosState = 'wait'; showPosState();
+  navigator.geolocation.getCurrentPosition(
+    (p) => { crisisPos = { lat: p.coords.latitude.toFixed(5), lon: p.coords.longitude.toFixed(5), at: Date.now() }; crisisPosState = 'ok'; showPosState(); },
+    () => { crisisPosState = 'fail'; showPosState(); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 5 * 60e3 },
+  );
+}
+function showPosState() {
+  const el = document.getElementById('al-pos-state');
+  if (!el) return;
+  el.textContent = { wait: tr('Recherche de ma position…', 'Finding my location…'), ok: tr('Ma position sera ajoutée au message.', 'My location will be added to the message.'), fail: tr('Position indisponible : le message partira sans.', 'Location unavailable: the message will be sent without it.') }[crisisPosState] || '';
+}
+function alertBody(d) {
+  let m = alertOpts(d).message || DEFAULT_ALERT();
+  if (alertOpts(d).position && crisisPosUse && crisisPosState === 'ok' && crisisPos) {
+    const { lat, lon } = crisisPos;
+    m += '\n' + tr('Ma position : ', 'My location: ') + `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
+  }
+  return m;
+}
+function smsUrl(nums, body) {
+  const to = nums.map(telDigits).join(',');
+  const b = encodeURIComponent(body);
+  if (env.isIos) return nums.length > 1 ? `sms://open?addresses=${to}&body=${b}` : `sms:${to}&body=${b}`;
+  return `sms:${to}?body=${b}`;
+}
+/** Ouvre la messagerie (appelé directement au toucher, pour que le téléphone l'autorise) */
+function sendAlert(d, people, ch) {
+  const body = alertBody(d);
+  if (ch === 'share') {
+    if (navigator.share) navigator.share({ text: body }).catch(() => {});
+    else copyText(body).then((ok) => toast(ok ? tr('Message copié : je le colle dans ma messagerie.', 'Message copied: I paste it into my messaging app.') : tr('Copie impossible sur cet appareil.', 'Copying is not possible on this device.')));
+    return;
+  }
+  if (ch === 'whatsapp') {
+    const n = intlNumber(people[0]?.tel);
+    location.href = n ? `https://wa.me/${n}?text=${encodeURIComponent(body)}` : `https://wa.me/?text=${encodeURIComponent(body)}`;
+    return;
+  }
+  location.href = smsUrl(people.map((p) => p.tel), body);
+}
+
+function crisisMsgButtons(d, p, idx) {
+  if (!canText(p)) return '';
+  return alertOpts(d).apps.map((ch) => {
+    const [, ico, label] = ALERT_APPS().find(([k]) => k === ch) || [];
+    if (!label) return '';
+    const short = ch === 'sms' ? tr('Message', 'Text') : ch === 'whatsapp' ? 'WhatsApp' : tr('Autre appli', 'Other app');
+    return `<button type="button" class="btn btn-secondary btn-sm" data-act="al-send" data-ch="${ch}" data-p="${idx}" aria-label="${esc(`${label} — ${p.nom || p.tel}`)}">${ico} ${esc(short)}</button>`;
+  }).join('');
+}
+
+function crisisAlertHTML(d, limited) {
+  const o = alertOpts(d);
+  const group = alertGroup(d);
+  const anyText = crisisPeople(d).some(canText);
+  if (!anyText) return '';
+  return `${group.length ? `<button type="button" class="btn btn-primary btn-block al-group" data-act="al-group">📣 ${tr('Prévenir mes proches', 'Alert the people close to me')} <span class="small">(${esc(group.map((p) => p.nom || p.tel).join(', '))})</span></button>` : ''}
+    ${o.position ? `<label class="check small al-pos"><input type="checkbox" data-act="al-pos-use" ${crisisPosUse ? 'checked' : ''}> 📍 ${tr('Ajouter ma position', 'Add my location')} <span id="al-pos-state" class="muted"></span></label>` : ''}
+    <p class="muted small">${tr('Le message s’ouvre dans ma messagerie, déjà écrit : c’est moi qui touche « Envoyer ».', 'The message opens in my messaging app, already written: I tap “Send” myself.')}${limited ? '' : ` <a href="#/prevenir">${tr('Préparer mon message', 'Prepare my message')}</a>`}</p>`;
+}
+
+function renderAlertSettings() {
+  const o = alertOpts(plan.data);
+  const people = crisisPeople(plan.data).filter(canText);
+  const aideStep = STEPS.findIndex((s) => s.id === (VERSION === 'ado' ? 'information' : 'aide'));
+  const ios = env.isIos;
+  const crisisUrl = appUrl().replace(/#.*$/, '') + '#/crise';
+  app.innerHTML = `
+    <h1>📣 ${tr('Prévenir un proche', 'Alert someone close to me')}</h1>
+    <p class="lead">${tr('Quand ça ne va pas, je peux envoyer en deux gestes un message préparé à l’avance, depuis l’écran « Ça ne va pas ». Mon PCC ouvre ma messagerie avec le message déjà écrit : <strong>c’est moi qui touche « Envoyer »</strong>. Rien n’est jamais envoyé à ma place.', 'When I’m not OK, I can send a message prepared in advance in two taps, from the “I’m not OK” screen. Mon PCC opens my messaging app with the message already written: <strong>I tap “Send” myself</strong>. Nothing is ever sent for me.')}</p>
+    ${store.isProtected() && crisisOpenPref() ? `<div class="warn" role="note">${tr('L’écran « Ça ne va pas » s’ouvre sans code sur ce téléphone : ce message et ces réglages y sont lisibles sans code.', 'The “I’m not OK” screen opens without a code on this phone: this message and these settings can be read there without a code.')}</div>` : ''}
+
+    <section class="card">
+      <h2>✍️ ${tr('Mon message', 'My message')}</h2>
+      <label class="field"><span>${tr('Avec mes mots', 'In my own words')}</span><textarea id="al-msg" data-act="al-msg" rows="3" maxlength="500" placeholder="${esc(DEFAULT_ALERT())}">${esc(o.message)}</textarea></label>
+      <p class="muted small">${tr('Si je laisse vide, c’est le texte grisé qui est envoyé.', 'If I leave it empty, the greyed-out text is used.')}</p>
+      <div class="sugg">
+        <button type="button" class="btn btn-ghost btn-sm ex-btn" data-act="al-ex" aria-expanded="${alertExOpen}">${alertExOpen ? tr('Masquer les exemples', 'Hide examples') : tr('Exemples', 'Examples')}</button>
+        ${alertExOpen ? `<p class="muted small">${tr('Je touche un exemple pour le mettre dans mon message, puis je peux le reformuler.', 'I tap an example to put it in my message, then I can rephrase it.')}</p>
+        <div class="chips">${ALERT_EXAMPLES().map((s, i) => `<button type="button" class="chip" aria-pressed="${o.message === s}" data-act="al-chip" data-i="${i}">${o.message === s ? '✓ ' : '+ '}${esc(s)}</button>`).join('')}</div>` : ''}
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>📱 ${tr('Avec quelle application', 'Which app')}</h2>
+      <p class="muted small">${tr('Les boutons choisis s’affichent à côté de chaque personne de l’écran « Ça ne va pas ».', 'The buttons I choose appear next to each person on the “I’m not OK” screen.')}</p>
+      ${ALERT_APPS().map(([k, ico, label]) => `<label class="check"><input type="checkbox" name="al-app" value="${k}" data-act="al-app" ${o.apps.includes(k) ? 'checked' : ''}> ${ico} ${esc(label)}</label>`).join('')}
+      <p class="muted small">${tr('« Autre application » ouvre le menu de partage du téléphone : je choisis l’application puis la personne. Signal ne permet pas d’ouvrir directement une conversation avec le message écrit.', '“Another app” opens the phone’s share menu: I choose the app, then the person. Signal does not allow opening a conversation directly with the message written.')}</p>
+    </section>
+
+    <section class="card">
+      <h2>📣 ${tr('Prévenir plusieurs personnes en une fois', 'Alert several people at once')}</h2>
+      ${people.length ? `<p class="muted small">${tr('Un bouton « Prévenir mes proches » ouvre un seul SMS adressé à toutes les personnes cochées. Sur iPhone, cela crée une conversation de groupe.', 'An “Alert the people close to me” button opens one text message to everyone I tick. On iPhone, this creates a group conversation.')}</p>
+        ${people.map((p) => `<label class="check"><input type="checkbox" name="al-grp" value="${esc(personKey(p))}" data-act="al-grp" ${o.groupe.includes(personKey(p)) ? 'checked' : ''}> ${esc([p.nom, p.lien && `(${p.lien})`].filter(Boolean).join(' '))} <span class="muted small">${esc(p.tel)}</span></label>`).join('')}`
+        : `<p class="muted small">${tr('Aucune personne avec un numéro de portable dans mon plan pour l’instant.', 'No one with a mobile number in my plan yet.')} <a href="#/etape/${aideStep}">${tr('Ajouter', 'Add')}</a></p>`}
+    </section>
+
+    <section class="card">
+      <h2>📍 ${tr('Ajouter ma position', 'Add my location')}</h2>
+      <label class="check"><input type="checkbox" data-act="al-pos" ${o.position ? 'checked' : ''}> <strong>${tr('Proposer d’ajouter ma position au message', 'Offer to add my location to the message')}</strong></label>
+      <p class="muted small">${tr('Désactivé par défaut. Si je l’active, l’écran « Ça ne va pas » demande ma position au téléphone et ajoute au message un lien vers une carte (OpenStreetMap). Je peux la retirer à chaque fois. Mon PCC n’enregistre jamais ma position : elle ne part que si j’envoie le message.', 'Off by default. If I turn it on, the “I’m not OK” screen asks the phone for my location and adds a map link (OpenStreetMap) to the message. I can remove it each time. Mon PCC never stores my location: it is only sent if I send the message.')}</p>
+    </section>
+
+    <section class="card" id="icone-crise">
+      <h2>💛 ${tr('Une icône « Ça ne va pas » sur mon écran d’accueil', 'An “I’m not OK” icon on my home screen')}</h2>
+      ${ios ? `<p>${tr('Sur iPhone, avec l’application <strong>Raccourcis</strong> (installée d’origine) :', 'On iPhone, with the <strong>Shortcuts</strong> app (built in):')}</p>
+        <ol class="small"><li>${tr('Je copie l’adresse de l’écran « Ça ne va pas » :', 'I copy the address of the “I’m not OK” screen:')} <button type="button" class="btn btn-ghost btn-sm" data-act="al-copy-url" data-url="${esc(crisisUrl)}">📋 ${tr('Copier', 'Copy')}</button></li>
+        <li>${tr('Dans Raccourcis : « + » › Ajouter une action › « Ouvrir des URL », et je colle l’adresse.', 'In Shortcuts: “+” › Add Action › “Open URLs”, and I paste the address.')}</li>
+        <li>${tr('Je nomme le raccourci « Ça ne va pas », puis Partager › « Sur l’écran d’accueil ».', 'I name the shortcut “I’m not OK”, then Share › “Add to Home Screen”.')}</li></ol>`
+      : `<p>${tr('Sur Android, une fois Mon PCC installé sur le téléphone :', 'On Android, once Mon PCC is installed on the phone:')}</p>
+        <ol class="small"><li>${tr('J’appuie longuement sur l’icône Mon PCC.', 'I press and hold the Mon PCC icon.')}</li>
+        <li>${tr('Dans le menu qui s’ouvre, j’appuie longuement sur « Ça ne va pas » et je le fais glisser sur l’écran d’accueil.', 'In the menu that opens, I press and hold “I’m not OK” and drag it onto the home screen.')}</li></ol>
+        <p class="muted small">${tr('Selon le téléphone, le raccourci s’ajoute aussi directement depuis ce menu.', 'Depending on the phone, the shortcut can also be added straight from this menu.')}</p>`}
+    </section>
+    <div class="nav-bottom"><a class="btn btn-ghost" href="#/reglages">${tr('← Réglages', '← Settings')}</a><a class="btn btn-secondary" href="#/crise">💛 ${tr('Voir l’écran « Ça ne va pas »', 'See the “I’m not OK” screen')}</a></div>`;
+}
+let alertExOpen = false;
 
 /* ---------- écran verrouillé : fond d'écran et fiche d'urgence ---------- */
 
@@ -808,15 +974,19 @@ function renderCrisis() {
     ${groups.length ? `<section class="card crisis-sec"><h2>${tr('Ce que je peux faire', 'What I can do')}</h2>
       ${groups.map(([label, list]) => `<h3>${esc(label)}</h3><ol class="crisis-list">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`).join('')}</section>` : ''}
     ${people.length ? `<section class="card crisis-sec"><h2>${tr('Qui je peux appeler', 'Who I can call')}</h2>
-      <ul class="crisis-people">${people.map((r) => `<li><span class="cp-who"><strong>${esc(r.nom || '')}</strong>${r.lien ? ` <span class="muted small">${esc(r.lien)}</span>` : ''}</span>
-        ${r.tel && /\d/.test(r.tel) ? `<a class="btn btn-primary btn-sm" href="tel:${esc(r.tel.replace(/[^\d+]/g, ''))}">☎ ${esc(r.tel)}</a>` : (r.note ? `<span class="small">${esc(r.note)}</span>` : '')}</li>`).join('')}</ul></section>` : ''}
+      ${crisisAlertHTML(d, limited)}
+      <ul class="crisis-people">${people.map((r, idx) => `<li><span class="cp-who"><strong>${esc(r.nom || '')}</strong>${r.lien ? ` <span class="muted small">${esc(r.lien)}</span>` : ''}</span>
+        ${r.tel && /\d/.test(r.tel) ? `<span class="cp-actions"><a class="btn btn-primary btn-sm" href="tel:${esc(r.tel.replace(/[^\d+]/g, ''))}">☎ ${esc(r.tel)}</a>${crisisMsgButtons(d, r, idx)}</span>` : (r.note ? `<span class="small">${esc(r.note)}</span>` : '')}</li>`).join('')}</ul></section>` : ''}
     ${tb.length ? `<section class="crisis-sec crisis-tb"><h2>🧰 ${tr('Ma boîte à outils', 'My toolbox')}</h2>
       ${limited ? `<div class="tbv-grid">${tbHTML}</div><p class="muted small">${tr('Photos, vidéos et sons : ils s’affichent après avoir saisi mon code.', 'Photos, videos and sounds appear once I enter my code.')}</p>` : toolboxGridHTML(toolbox())}</section>` : ''}
     ${!groups.length && !people.length && !tb.length ? `<p class="card">${tr('Mon plan ne contient pas encore de stratégies ni de personnes à appeler. Les numéros ci-dessous peuvent m’aider tout de suite.', 'My plan doesn’t contain any strategies or people to call yet. The numbers below can help right away.')}</p>` : ''}
     ${emergencyNote()}
     <div class="nav-bottom">${limited ? `<a class="btn btn-ghost" href="#/">${tr('← Saisir mon code', '← Enter my code')}</a>` : `<a class="btn btn-ghost" href="#/">${tr('← Accueil', '← Home')}</a><a class="btn btn-ghost" href="#/plan">${tr('Mon plan complet', 'My full plan')}</a>`}</div>`;
+  crisisData = d;
+  if (alertOpts(d).position && people.some(canText) && crisisPosUse) requestCrisisPosition();
   if (!limited) fillMedia();
 }
+let crisisData = null; // données de l'écran de crise affiché (plan ou copie lisible sans code)
 
 /* ---------- boîte à outils (photos, vidéos, sons, liens) ---------- */
 
@@ -2281,7 +2451,7 @@ function renderTalk() {
 
 /** Contenu du plan sans les signatures dessinées ni les fichiers (pour l'archive) */
 function contentData(d) {
-  const { signature, carte, versions, dossiers, masquerNoteMineur, boiteOutils, notes, rappel, ecranVerrouille, ...rest } = d;
+  const { signature, carte, versions, dossiers, masquerNoteMineur, boiteOutils, notes, rappel, ecranVerrouille, alerte, ...rest } = d;
   const copy = JSON.parse(JSON.stringify(rest));
   copy.boiteOutils = (boiteOutils || []).map(({ kind, title, text, author, url, ex, photos }) => ({ kind, title, text, author, url, ex, photos: photos ? photos.map(() => ({})) : undefined }));
   copy.signature = { lieu: signature?.lieu || '', date: signature?.date || '' };
@@ -2582,13 +2752,18 @@ function renderSettings() {
         ? `<div class="stack"><button class="btn btn-secondary" data-act="lock-now">${tr('Verrouiller maintenant', 'Lock now')}</button><button class="btn btn-ghost" data-act="unprotect">${tr('Retirer le code', 'Remove the code')}</button></div>
           <div class="crisis-open" id="acces-crise">
             <label class="check"><input type="checkbox" data-act="crisis-open" ${crisisOpenPref() ? 'checked' : ''}> <strong>${tr('Ouvrir l’écran « Ça ne va pas » sans le code', 'Open the “I’m not OK” screen without the code')}</strong></label>
-            <p class="muted small">${tr('Pratique en pleine crise, quand taper un code est difficile. Mais <strong>toute personne qui a mon téléphone en main</strong> pourra alors lire, sans le code : mes stratégies, les personnes à appeler et leurs numéros, et les citations, liens et exercices de ma boîte à outils. Le reste du plan, les photos, les vidéos et les sons restent protégés.', 'Handy in a crisis, when typing a code is hard. But <strong>anyone holding my phone</strong> will then be able to read, without the code: my strategies, the people to call and their numbers, and the quotes, links and exercises in my toolbox. The rest of the plan, photos, videos and sounds stay protected.')}</p>
+            <p class="muted small">${tr('Pratique en pleine crise, quand taper un code est difficile. Mais <strong>toute personne qui a mon téléphone en main</strong> pourra alors lire, sans le code : mes stratégies, les personnes à appeler et leurs numéros, mon message « Prévenir un proche », et les citations, liens et exercices de ma boîte à outils. Le reste du plan, les photos, les vidéos et les sons restent protégés.', 'Handy in a crisis, when typing a code is hard. But <strong>anyone holding my phone</strong> will then be able to read, without the code: my strategies, the people to call and their numbers, my “Alert someone” message, and the quotes, links and exercises in my toolbox. The rest of the plan, photos, videos and sounds stay protected.')}</p>
           </div>`
         : `<form class="stack" data-act="protect">
             <label class="field"><span>${tr('Code (6 caractères minimum)', 'Code (at least 6 characters)')}</span><input type="password" name="c1" minlength="6" required autocomplete="new-password"></label>
             <label class="field"><span>${tr('Confirmer le code', 'Confirm the code')}</span><input type="password" name="c2" minlength="6" required autocomplete="new-password"></label>
             <p class="muted small">${tr('Attention : si j’oublie ce code, personne ne pourra récupérer mon plan, pas même les créateurs de l’application.', 'Warning: if I forget this code, nobody can recover my plan, not even the app’s creators.')}</p>
             <button class="btn btn-primary">${tr('Activer la protection', 'Turn on protection')}</button></form>`}
+    </section>
+    <section class="card" id="prevenir">
+      <h2>📣 ${tr('Prévenir un proche', 'Alert someone close to me')}</h2>
+      <p>${tr('Un message préparé à l’avance, à envoyer en deux gestes depuis l’écran « Ça ne va pas » (SMS, WhatsApp…), avec ma position si je le souhaite. Et une icône « Ça ne va pas » sur l’écran d’accueil.', 'A message prepared in advance, sent in two taps from the “I’m not OK” screen (text, WhatsApp…), with my location if I want. And an “I’m not OK” icon on the home screen.')}</p>
+      <a class="btn btn-secondary" href="#/prevenir">${tr('Préparer mon message', 'Prepare my message')}</a>
     </section>
     <section class="card" id="ecran-verrouille">
       <h2>📱 ${tr('Mon plan sur l’écran verrouillé', 'My plan on the lock screen')}</h2>
@@ -2699,6 +2874,7 @@ function renderPrivacy() {
         <li>${tr('Les photos, vidéos et sons de ma <strong>boîte à outils</strong> restent sur ce téléphone (chiffrés si j’ai mis un code). Ils ne figurent jamais dans le plan imprimé ou envoyé : seuls leurs titres et les liens y apparaissent.', 'The photos, videos and sounds in my <strong>toolbox</strong> stay on this phone (encrypted if I set a code). They never appear in the printed or sent plan: only their titles and links do.')}</li>
         <li>${tr('Si mon téléphone le permet, je peux <strong>choisir des contacts</strong> dans mon carnet : seuls ceux que je coche sont ajoutés (nom et numéro), le reste de mon carnet n’est jamais lu.', 'If my phone allows it, I can <strong>choose contacts</strong> from my address book: only the ones I tick are added (name and number); the rest of my address book is never read.')}</li>
         <li>${tr('Je peux <strong>protéger</strong> mon plan par un code (chiffrement AES-256) et <strong>tout effacer</strong> à tout moment dans les Réglages.', 'I can <strong>protect</strong> my plan with a code (AES-256 encryption) and <strong>delete everything</strong> at any time in Settings.')}</li>
+        <li>${tr('« <strong>Prévenir un proche</strong> » ouvre ma messagerie avec mon message déjà écrit : rien ne part sans que je touche « Envoyer ». Si j’ai activé l’option, ma position est demandée au téléphone sur l’écran « Ça ne va pas » et ajoutée au message sous forme de lien OpenStreetMap ; Mon PCC ne l’enregistre jamais.', '“<strong>Alert someone</strong>” opens my messaging app with my message already written: nothing is sent until I tap “Send”. If I turned the option on, my location is requested from the phone on the “I’m not OK” screen and added to the message as an OpenStreetMap link; Mon PCC never stores it.')}</li>
         <li>${tr('Le lien « Donner mon avis » ouvre, après un avertissement, un formulaire anonyme sur <strong>Framaforms</strong> (association Framasoft). Rien de mon plan n’y est transmis : seul ce que j’écris dans le formulaire est envoyé.', 'The “Give feedback” link opens, after a warning, an anonymous form on <strong>Framaforms</strong> (run by the non-profit Framasoft). Nothing from my plan is sent: only what I type in the form.')}</li>
       </ul>
     </section>
@@ -2966,6 +3142,15 @@ function closeMenu() {
 app.addEventListener('input', (e) => {
   const el = e.target;
   if (!plan || el.type === 'file') return;
+  if (el.dataset.act?.startsWith('al-') && el.dataset.act !== 'al-pos-use') {
+    const a = alertCfg();
+    if (el.dataset.act === 'al-msg') a.message = el.value;
+    if (el.dataset.act === 'al-app') a.apps = [...app.querySelectorAll('input[name="al-app"]:checked')].map((x) => x.value);
+    if (el.dataset.act === 'al-grp') a.groupe = [...app.querySelectorAll('input[name="al-grp"]:checked')].map((x) => x.value);
+    if (el.dataset.act === 'al-pos') a.position = el.checked;
+    scheduleSave(false); // réglages pratiques : hors du plan signé
+    return;
+  }
   if (el.dataset.act === 'lk') {
     const max = el.name === 'lk-p' ? MAX_LOCK_PEOPLE : el.name === 'lk-s' ? MAX_LOCK_STRAT : 0;
     if (max && el.checked && app.querySelectorAll(`input[name="${el.name}"]:checked`).length > max) {
@@ -3549,6 +3734,26 @@ document.addEventListener('click', async (e) => {
       break;
     case 'menu': openMenu(); break;
     case 'avis': e.preventDefault(); openAvis(); break;
+    case 'al-send': {
+      const p = crisisPeople(crisisData)[+btn.dataset.p];
+      if (p) sendAlert(crisisData, [p], btn.dataset.ch);
+      break;
+    }
+    case 'al-group': {
+      const g = alertGroup(crisisData);
+      if (g.length) sendAlert(crisisData, g, 'sms');
+      break;
+    }
+    case 'al-ex': alertExOpen = !alertExOpen; rerender(renderAlertSettings); break;
+    case 'al-chip': {
+      const a = alertCfg();
+      const ex = ALERT_EXAMPLES()[+btn.dataset.i];
+      a.message = a.message === ex ? '' : ex;
+      scheduleSave(false);
+      rerender(renderAlertSettings);
+      break;
+    }
+    case 'al-copy-url': copyText(btn.dataset.url).then((ok) => toast(ok ? tr('Adresse copiée.', 'Address copied.') : tr('Copie impossible sur cet appareil.', 'Copying is not possible on this device.'))); break;
     case 'menu-close': closeMenu(); break;
     default: break;
   }
@@ -3556,6 +3761,11 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', async (e) => {
   const act = e.target.dataset?.act;
+  if (act === 'al-pos-use') {
+    crisisPosUse = e.target.checked;
+    if (crisisPosUse) requestCrisisPosition(); else { crisisPosState = 'off'; showPosState(); }
+    return;
+  }
   if (act === 'version') {
     await changeVersion(e.target.value);
     return;
