@@ -570,3 +570,10 @@ body.has-talk-bar .topbar { top: 48px; }
 .al-group .small { font-weight: 400; }
 #al-pos-state { display: block; margin-left: 1.9rem; }
 .al-pos { display: block; margin: .2rem 0 .4rem; }
+
+/* Guide d'installation */
+.guide-steps { padding-left: 1.4rem; margin: .6rem 0; }
+.guide-steps li { margin: .5rem 0; }
+.inline-icon { vertical-align: -3px; }
+details.more.card > summary { margin: 0; }
+details.more.card[open] > summary { margin-bottom: .4rem; }

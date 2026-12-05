@@ -6,6 +6,7 @@
  */
 
 import { tr } from './i18n.js';
+import { siteBase } from './native.js';
 
 export const CARD_MM = { w: 85, h: 55 };
 export const CARD_PX = { w: 1700, h: 1100 };
@@ -17,7 +18,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Ar
 
 /** Adresse de l'application (dossier de la page, sans ancre). */
 export function appUrl() {
-  return location.origin + location.pathname.replace(/[^/]*$/, '');
+  return siteBase();
 }
 export const displayUrl = (url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 

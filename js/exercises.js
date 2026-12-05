@@ -7,8 +7,9 @@
 
 /** Adresse de Ma boussole bien-être, à côté de Mon PCC sur le même site */
 import { LANG } from './i18n.js';
+import { siteBase } from './native.js';
 
-export const BOUSSOLE_BASE = new URL('../ma-boussole-bien-etre/', location.origin + location.pathname.replace(/[^/]*$/, '')).href;
+export const BOUSSOLE_BASE = new URL('../ma-boussole-bien-etre/', siteBase()).href;
 export const BOUSSOLE_SCOPE = new URL(BOUSSOLE_BASE).pathname;
 
 const EX = [

@@ -41,6 +41,8 @@ un·e professionnel·le qui l’accompagne et, si elle le souhaite, ses proches.
 - **Installation** : bandeau proposé sur smartphone (« Plus tard » = 30 jours, « Ne plus proposer » = définitif, réactivable dans les Réglages), aussi accessible depuis le menu.
 - **Partager l’application** (menu) : lien, QR code en plein écran, carte JPG et planche A4 de 10 cartes 85 × 55 mm en PDF, générés sur l’appareil. Seule l’adresse de l’application est partagée, jamais le plan.
 - **Hors connexion** une fois installée.
+- **Guide d’installation** (`#/installer`) : iPhone et iPad (Safari, menu Partager, sauvegarde à exporter avant d’installer si le plan a été commencé dans Safari), Android ; accessible depuis le bandeau (« Guide pas à pas ») et les Réglages.
+- **Application Android** (APK) construite à partir du site, et projet iOS prêt (non publié sur l’App Store pour le moment) : voir [app/README.md](app/README.md).
 - **Accessibilité** : grandes zones tactiles, mode sombre, navigation clavier, lecteurs d’écran.
 
 ## Confidentialité (RGPD)
@@ -68,6 +70,8 @@ Aucune compilation : HTML, CSS et JavaScript natifs. Pour tester en local : `pyt
 
 À chaque mise à jour des fichiers, incrémenter `CACHE` dans `sw.js` pour que les téléphones récupèrent la nouvelle version.
 
+**Application Android / iOS** : le dossier `app/` emballe le site avec Capacitor, sans changer le site. Le workflow `.github/workflows/android.yml` construit l’APK (et le publie dans Releases pour une étiquette `vX.Y.Z`). Détails, clé de signature et limites : [app/README.md](app/README.md).
+
 **Tests** : `tests/run_tests.py` (Playwright, Chromium en taille téléphone, français et anglais) vérifie les parcours principaux et l’absence d’erreur JavaScript. Ils tournent automatiquement sur GitHub à chaque envoi (`.github/workflows/tests.yml`). En local : `pip install playwright pypdf && python -m playwright install chromium`, puis `python3 -m http.server 8765` et `python3 tests/run_tests.py`.
 
 ## Structure
@@ -93,12 +97,14 @@ js/exercises.js         exercices de Ma boussole bien-être, préparation hors c
 js/embed.js             lecteurs intégrés et titres des liens (oEmbed)
 js/share.js             carte, QR code, planche PDF
 js/early.js             capture de l’invitation à installer
+js/native.js            adaptations pour l’application Android/iOS (sans effet sur le site)
 js/vendor/qrcode.js     générateur de QR code (MIT)
 js/media.js             fichiers de la boîte à outils (IndexedDB)
 js/export.js            mise en forme, impression, texte, document autonome
 sw.js                   hors connexion
 manifest.webmanifest    installation (manifest-en.webmanifest en anglais)
 icons/                  icônes
+app/                    application Android et iOS (Capacitor) — voir app/README.md
 ```
 
 ## Sources et droits d’auteur
@@ -120,7 +126,7 @@ Code source : https://github.com/rodtrip2/mon-pcc — suggestions et signalement
 
 ## Licence
 
-Composant tiers : `js/vendor/qrcode.js` — QR Code Generator, © Kazuhiko Arase, licence MIT. Le badge `icons/cc-by-nc-sa.svg` est une marque de Creative Commons, utilisée selon sa politique des marques pour indiquer la licence.
+Composant tiers : `js/vendor/qrcode.js` — QR Code Generator, © Kazuhiko Arase, licence MIT. Application Android/iOS (dossier `app/` seulement) : Capacitor et ses modules App, Filesystem et Share, © Ionic, licence MIT. Le badge `icons/cc-by-nc-sa.svg` est une marque de Creative Commons, utilisée selon sa politique des marques pour indiquer la licence.
 
 
 Conformément à la clause « partage dans les mêmes conditions » du PCC, l’ensemble de ce projet est diffusé sous licence

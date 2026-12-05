@@ -15,6 +15,7 @@ import { parseEmbed, fetchTitle } from './embed.js';
 import { exercises, exerciseById, exerciseUrl, offlineStatus, prepareOffline } from './exercises.js';
 import { renderCrisisCard, toJpeg, crisisCardPdf } from './crisiscard.js';
 import { renderWallpaper, toPng } from './lockscreen.js';
+import { isNative, saveFileNative } from './native.js';
 import { ttsReady, ttsAvailable, speak, stopSpeaking, dictationPref, setDictationPref, dictationSupported, localCheckSupported, localStatus, dictationOn, dictateInto } from './voice.js';
 
 initLocale();
@@ -118,6 +119,7 @@ function modal({ title, body, ok = tr('Continuer', 'Continue'), cancel = tr('Ann
 }
 
 function download(blob, name) {
+  if (isNative) { saveFileNative(blob, name).catch(() => toast(tr('Impossible d’enregistrer le fichier.', 'The file could not be saved.'))); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -211,6 +213,7 @@ function route() {
     case 'entretien': renderTalk(); break;
     case 'professionnels': renderPros(); break;
     case 'apropos': renderAbout(); break;
+    case 'installer': renderInstall(); break;
     case 'confidentialite': renderPrivacy(); break;
     default: renderHome();
   }
@@ -1372,11 +1375,12 @@ function openExercise(id) {
   el.innerHTML = `<div class="xp-top"><button type="button" class="btn btn-ghost btn-sm xp-back" data-xp="close">✕ ${tr('Revenir à ma boîte à outils', 'Back to my toolbox')}</button>
       <span class="xp-title">${e.icon} ${esc(e.name)}</span></div>
     <iframe class="xp-frame" src="${esc(exerciseUrl(e))}" title="${esc(e.name)}" allow="autoplay; fullscreen; screen-wake-lock"></iframe>
-    <p class="xp-off" hidden>${tr('Cet exercice n’a pas pu s’ouvrir. Sans connexion, il faut d’abord le préparer dans Réglages › Exercices hors connexion.', 'This exercise could not open. To use it offline, first prepare it in Settings › Offline exercises.')}</p>`;
+    <p class="xp-off" hidden>${isNative ? tr('Cet exercice n’a pas pu s’ouvrir : dans l’application, il a besoin d’une connexion Internet.', 'This exercise could not open: in the app, it needs an Internet connection.') : tr('Cet exercice n’a pas pu s’ouvrir. Sans connexion, il faut d’abord le préparer dans Réglages › Exercices hors connexion.', 'This exercise could not open. To use it offline, first prepare it in Settings › Offline exercises.')}</p>`;
   el.hidden = false;
   document.body.classList.add('no-scroll');
   const frame = el.querySelector('iframe');
-  if (!navigator.onLine) offlineStatus().then((st) => { if (!st.sw || !st.pages) el.querySelector('.xp-off').hidden = false; });
+  if (!navigator.onLine && isNative) el.querySelector('.xp-off').hidden = false;
+  else if (!navigator.onLine) offlineStatus().then((st) => { if (!st.sw || !st.pages) el.querySelector('.xp-off').hidden = false; });
   frame.addEventListener('load', () => frame.focus(), { once: true });
   el.querySelector('[data-xp="close"]').focus();
 }
@@ -1617,7 +1621,7 @@ async function permState(name) {
 /** Bloc d'aide quand le micro ou la caméra ne sont pas accessibles */
 function mediaHelpHTML(kind, errName) {
   const video = kind === 'video';
-  const site = esc(location.host || 'Mon PCC');
+  const site = esc(isNative ? 'Mon PCC' : (location.host || 'Mon PCC'));
   let cause;
   if (errName === 'NotFoundError' || errName === 'OverconstrainedError') cause = video ? tr('Aucune caméra n’a été trouvée sur cet appareil.', 'No camera was found on this device.') : tr('Aucun micro n’a été trouvé sur cet appareil.', 'No microphone was found on this device.');
   else if (errName === 'NotReadableError' || errName === 'AbortError') cause = tr('Le micro ou la caméra est peut-être déjà utilisé par une autre application : je la ferme, puis je réessaie.', 'The microphone or camera may already be in use by another app: I close it, then try again.');
@@ -1633,7 +1637,12 @@ function mediaHelpHTML(kind, errName) {
     <p><strong>${cause}</strong></p>
     <p class="small">${tr('Solution simple : enregistrer avec l’application du téléphone, puis le fichier s’ajoute à ma boîte à outils.', 'Simple solution: record with the phone’s own app, and the file is added to my toolbox.')}</p>
     ${fallback}
-    ${blocked ? `<details class="more small"><summary>${tr('Autoriser l’accès dans Mon PCC', 'Allow access in Mon PCC')}</summary>
+    ${blocked && isNative ? `<details class="more small"><summary>${tr('Autoriser l’accès dans Mon PCC', 'Allow access in Mon PCC')}</summary>
+      <p>${tr('<strong>Sur Android</strong> : Réglages du téléphone › Applications › Mon PCC › Autorisations ›', '<strong>On Android</strong>: Phone settings › Apps › Mon PCC › Permissions ›')} <strong>${mic}</strong>${video ? ` ${tr('et', 'and')} <strong>${cam}</strong>` : ''}${tr(' : Autoriser.', ': Allow.')}</p>
+      <p>${tr('<strong>Sur iPhone</strong> : Réglages › Mon PCC ›', '<strong>On iPhone</strong>: Settings › Mon PCC ›')} ${tr('Microphone', 'Microphone')}${video ? ` ${tr('et Caméra', 'and Camera')}` : ''}${tr(' : activer.', ': turn on.')}</p>
+      <p>${tr('Puis je reviens ici et je touche « Réessayer ».', 'Then I come back here and tap “Try again”.')}</p>
+      ${retry}
+    </details>` : blocked ? `<details class="more small"><summary>${tr('Autoriser l’accès dans Mon PCC', 'Allow access in Mon PCC')}</summary>
       <p>${tr('<strong>Sur Android</strong> (Brave, Chrome…), deux réglages comptent :', '<strong>On Android</strong> (Brave, Chrome…), two settings matter:')}</p>
       <ol>
         <li>${tr('Réglages du téléphone › Applications › <em>mon navigateur</em> (Brave, Chrome…) › Autorisations ›', 'Phone settings › Apps › <em>my browser</em> (Brave, Chrome…) › Permissions ›')} <strong>${mic}</strong>${video ? ` ${tr('et', 'and')} <strong>${cam}</strong>` : ''}${tr(' : Autoriser.', ': Allow.')}</li>
@@ -2259,7 +2268,7 @@ function reminderDialog() {
     if (a === 'google' || a === 'outlook') window.open(links[a], '_blank', 'noopener');
     else {
       const file = new File([reminderIcs(dateEl.value, title, desc)], tr('rappel-relecture.ics', 'review-reminder.ics'), { type: 'text/calendar' });
-      if (env.isIos) {
+      if (env.isIos && !isNative) {
         // Sur iPhone, ouvrir le fichier propose directement « Ajouter au calendrier »
         const u = URL.createObjectURL(file); location.href = u; setTimeout(() => URL.revokeObjectURL(u), 60000);
       } else if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -2773,9 +2782,9 @@ function renderSettings() {
     <section class="card" id="exercices-hors-connexion">
       <h2>${tr('Exercices hors connexion', 'Offline exercises')}</h2>
       <p>${tr('Les exercices de Ma boussole bien-être s’ouvrent dans Mon PCC. Pour pouvoir les faire <strong>sans connexion</strong>, je les télécharge une fois sur ce téléphone (pages et sons, environ 20 Mo).', 'The Ma boussole bien-être exercises open inside Mon PCC. To do them <strong>offline</strong>, I download them once to this phone (pages and sounds, about 20 MB).')}</p>
-      <p class="small" id="ex-off-status">${tr('Vérification…', 'Checking…')}</p>
+      ${isNative ? `<p class="small">${tr('Dans l’application, les exercices s’ouvrent seulement avec une connexion Internet. Pour les faire sans connexion, j’utilise le site Mon PCC installé depuis le navigateur.', 'In the app, the exercises only open with an Internet connection. To do them offline, I use the Mon PCC website installed from the browser.')}</p>` : `<p class="small" id="ex-off-status">${tr('Vérification…', 'Checking…')}</p>
       <button type="button" class="btn btn-secondary" data-act="ex-offline">⬇ ${tr('Préparer les exercices hors connexion', 'Prepare offline exercises')}</button>
-      <p class="muted small">${tr('À refaire de temps en temps pour avoir les dernières versions. Rien n’est envoyé : il s’agit seulement de télécharger les exercices.', 'Repeat from time to time to get the latest versions. Nothing is sent: it only downloads the exercises.')}${LANG === 'en' ? ' The download covers the exercises in English.' : ''}</p>
+      <p class="muted small">${tr('À refaire de temps en temps pour avoir les dernières versions. Rien n’est envoyé : il s’agit seulement de télécharger les exercices.', 'Repeat from time to time to get the latest versions. Nothing is sent: it only downloads the exercises.')}${LANG === 'en' ? ' The download covers the exercises in English.' : ''}</p>`}
     </section>
     <section class="card" id="avertissements">
       <h2>${tr('Messages et avertissements', 'Messages and warnings')}</h2>
@@ -2785,7 +2794,7 @@ function renderSettings() {
       <button class="btn btn-secondary" data-act="warnings-reset">${tr('Réafficher tous les avertissements', 'Show all warnings again')}</button>
       <p class="muted small">${tr('Les demandes d’accord (contacts, partage du plan, lecture de vidéos ou de musique) seront de nouveau posées, et les messages d’information masqués réapparaîtront.', 'Consent requests (contacts, sharing the plan, playing videos or music) will be asked again, and hidden information messages will come back.')}</p>
     </section>
-    <section class="card">
+    <section class="card" id="sauvegarde">
       <h2>${tr('Sauvegarde', 'Backup')}</h2>
       <p>${tr('Pour changer de téléphone ou garder une copie, j’exporte un fichier de sauvegarde que je pourrai réimporter dans Mon PCC.', 'To change phones or keep a copy, I export a backup file that I can import back into Mon PCC.')}</p>
       <div class="stack">
@@ -2799,6 +2808,7 @@ function renderSettings() {
       ${isStandalone() ? `<p>${tr('✓ Mon PCC est installé sur cet appareil.', '✓ Mon PCC is installed on this device.')}</p>` : `<button class="btn btn-primary" data-act="install-open">${tr('Installer Mon PCC', 'Install Mon PCC')}</button>
       <label class="check"><input type="checkbox" data-act="ib-toggle" ${installPref() === 'never' ? '' : 'checked'}> ${tr('Proposer l’installation par un bandeau', 'Offer installation with a banner')}</label>`}
       <p class="muted small">${tr('Une fois installée, l’application fonctionne même sans connexion.', 'Once installed, the app works even offline.')}</p>
+      ${isNative ? '' : `<a class="btn btn-ghost btn-sm" href="#/installer">${tr('Guide d’installation (iPhone, iPad, Android)', 'Installation guide (iPhone, iPad, Android)')}</a>`}
     </section>
     <section class="card">
       <h2>${tr('Partager l’application', 'Share the app')}</h2>
@@ -2922,7 +2932,7 @@ const env = (() => {
   const isMobile = isIos || isAndroid || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
   return { isIos, isAndroid, isMobile };
 })();
-const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+const isStandalone = () => isNative || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
 const canPrompt = () => !!window.__pccInstall;
 
 function installPref() {
@@ -2948,6 +2958,70 @@ function installStepsHTML() {
     <li>${tr('Touchez <strong>« Installer l’application »</strong> ou <strong>« Ajouter à l’écran d’accueil »</strong>.', 'Tap <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>.')}</li><li>${tr('Confirmez : l’icône Mon PCC apparaît sur l’écran d’accueil.', 'Confirm: the Mon PCC icon appears on your home screen.')}</li></ol>`;
 }
 
+/* ---------- guide d'installation (iPhone, iPad, Android) ---------- */
+
+const SHARE_ICON = '<svg class="inline-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l4-4 4 4"/><path d="M12 3v12"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+
+function iosGuideHTML() {
+  return `
+    <div class="warn">
+      <p><strong>${tr('Si j’ai déjà commencé mon plan dans Safari', 'If I have already started my plan in Safari')}</strong></p>
+      <p>${tr('Sur iPhone, Mon PCC installé sur l’écran d’accueil peut ne pas retrouver ce que j’ai écrit dans Safari. Avant d’installer, j’exporte une sauvegarde : Réglages › Sauvegarde › <strong>Exporter une sauvegarde</strong>. Je l’importerai ensuite dans Mon PCC installé.', 'On iPhone, Mon PCC installed on the home screen may not find what I wrote in Safari. Before installing, I export a backup: Settings › Backup › <strong>Export a backup</strong>. I will then import it into the installed Mon PCC.')}</p>
+      <a class="btn btn-secondary btn-sm" href="#/reglages/sauvegarde">${tr('Aller à la sauvegarde', 'Go to backup')}</a>
+    </div>
+    <ol class="guide-steps">
+      <li>${tr('J’ouvre Mon PCC dans <strong>Safari</strong>. Depuis iOS 16.4, Chrome, Edge et Firefox fonctionnent aussi.', 'I open Mon PCC in <strong>Safari</strong>. Since iOS 16.4, Chrome, Edge and Firefox work too.')}</li>
+      <li>${tr(`Je touche le bouton <strong>Partager</strong> ${SHARE_ICON} : en bas de l’écran sur iPhone, en haut à droite sur iPad. Si je ne le vois pas, je touche d’abord <strong>« ••• »</strong>.`, `I tap the <strong>Share</strong> button ${SHARE_ICON}: at the bottom of the screen on iPhone, at the top right on iPad. If I can’t see it, I first tap <strong>“•••”</strong>.`)}</li>
+      <li>${tr('Je fais défiler la liste et je touche <strong>« Sur l’écran d’accueil »</strong>.', 'I scroll down the list and tap <strong>“Add to Home Screen”</strong>.')}</li>
+      <li>${tr('Si l’option <strong>« Ouvrir comme app web »</strong> apparaît, je la laisse activée.', 'If the <strong>“Open as Web App”</strong> option appears, I leave it on.')}</li>
+      <li>${tr('Je touche <strong>« Ajouter »</strong>. L’icône Mon PCC apparaît sur l’écran d’accueil : désormais, j’ouvre Mon PCC depuis cette icône.', 'I tap <strong>“Add”</strong>. The Mon PCC icon appears on the home screen: from now on, I open Mon PCC from this icon.')}</li>
+    </ol>
+    <details class="more">
+      <summary>${tr('« Sur l’écran d’accueil » n’apparaît pas', '“Add to Home Screen” doesn’t appear')}</summary>
+      <ul>
+        <li>${tr('J’ai peut-être ouvert le lien depuis une autre application (Messages, un réseau social, une messagerie) qui l’affiche dans sa propre fenêtre. Je l’ouvre dans Safari : bouton Safari ou « Ouvrir dans le navigateur ».', 'I may have opened the link from another app (Messages, a social network, a messaging app) that shows it in its own window. I open it in Safari: Safari button or “Open in browser”.')}</li>
+        <li>${tr('En bas de la liste du menu Partager, <strong>« Modifier les actions »</strong> permet d’ajouter « Sur l’écran d’accueil » s’il a été retiré.', 'At the bottom of the Share menu list, <strong>“Edit Actions”</strong> lets me add “Add to Home Screen” back if it was removed.')}</li>
+        <li>${tr('Avec un navigateur autre que Safari sur un iPhone plus ancien (avant iOS 16.4), j’ouvre Mon PCC dans Safari.', 'With a browser other than Safari on an older iPhone (before iOS 16.4), I open Mon PCC in Safari.')}</li>
+      </ul>
+    </details>
+    <details class="more">
+      <summary>${tr('Après l’installation', 'After installing')}</summary>
+      <ul>
+        <li>${tr('Si j’avais exporté une sauvegarde : Réglages › Sauvegarde › <strong>Importer une sauvegarde</strong>, dans Mon PCC installé.', 'If I exported a backup: Settings › Backup › <strong>Import a backup</strong>, in the installed Mon PCC.')}</li>
+        <li>${tr('Les mises à jour se font toutes seules quand le téléphone est connecté.', 'Updates happen on their own when the phone is connected.')}</li>
+        <li>${tr('Je peux protéger mon plan par un code personnel (Réglages).', 'I can protect my plan with a personal code (Settings).')}</li>
+        <li>${tr('Supprimer l’icône (appui long › « Supprimer l’app ») efface aussi mon plan de ce téléphone : j’exporte une sauvegarde avant.', 'Removing the icon (press and hold › “Delete App”) also deletes my plan from this phone: I export a backup first.')}</li>
+      </ul>
+    </details>`;
+}
+
+function androidGuideHTML() {
+  return `
+    ${canPrompt() ? `<button type="button" class="btn btn-primary" data-act="install">${tr('Installer Mon PCC', 'Install Mon PCC')}</button>` : ''}
+    <ol class="guide-steps">
+      <li>${tr('J’ouvre Mon PCC dans <strong>Chrome</strong> (ou Edge, Samsung Internet, Firefox…).', 'I open Mon PCC in <strong>Chrome</strong> (or Edge, Samsung Internet, Firefox…).')}</li>
+      <li>${tr('J’ouvre le menu du navigateur : <strong>⋮</strong> en haut à droite, ou <strong>≡</strong> en bas.', 'I open the browser menu: <strong>⋮</strong> at the top right, or <strong>≡</strong> at the bottom.')}</li>
+      <li>${tr('Je touche <strong>« Installer l’application »</strong> ou <strong>« Ajouter à l’écran d’accueil »</strong>, puis je confirme.', 'I tap <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>, then confirm.')}</li>
+    </ol>
+    <p class="muted small">${tr('Sur Android, Mon PCC installé retrouve le plan commencé dans le même navigateur.', 'On Android, the installed Mon PCC finds the plan started in the same browser.')}</p>`;
+}
+
+function renderInstall() {
+  const ios = env.isIos;
+  const iosCard = `<section class="card" id="iphone"><h2>${tr('Sur iPhone ou iPad', 'On iPhone or iPad')}</h2>${iosGuideHTML()}</section>`;
+  const androidCard = `<section class="card" id="android"><h2>${tr('Sur Android', 'On Android')}</h2>${androidGuideHTML()}</section>`;
+  app.innerHTML = `
+    <h1>${tr('Installer Mon PCC', 'Install Mon PCC')}</h1>
+    ${isStandalone() ? `<p class="note">${tr('✓ Mon PCC est installé sur cet appareil.', '✓ Mon PCC is installed on this device.')}</p>` : ''}
+    <section class="card card-soft">
+      <p>${tr('Installé, Mon PCC s’ouvre comme une application, depuis une icône sur l’écran d’accueil, <strong>même sans connexion</strong>. Ce n’est pas un téléchargement depuis une boutique : c’est le site, gardé sur le téléphone. Rien n’est envoyé, mon plan reste sur ce téléphone.', 'Once installed, Mon PCC opens like an app, from an icon on the home screen, <strong>even offline</strong>. It is not a download from an app store: it is the website, kept on the phone. Nothing is sent, my plan stays on this phone.')}</p>
+      <p>${tr('Sur iPhone, c’est aussi plus sûr pour mon plan : Safari peut effacer les données des sites que je n’ouvre pas pendant un certain temps, ce qu’il ne fait pas pour Mon PCC installé sur l’écran d’accueil.', 'On iPhone, it is also safer for my plan: Safari may delete the data of websites I don’t open for a while, which it doesn’t do for Mon PCC installed on the home screen.')}</p>
+    </section>
+    ${ios ? iosCard : androidCard}
+    <details class="more card"><summary>${ios ? tr('Sur Android', 'On Android') : tr('Sur iPhone ou iPad', 'On iPhone or iPad')}</summary>${ios ? androidGuideHTML() : iosGuideHTML()}</details>
+    <p><a class="btn btn-ghost" href="#/reglages">${tr('← Réglages', '← Settings')}</a></p>`;
+}
+
 function showInstallBanner(manual = false) {
   const b = $('#install-banner');
   if (isStandalone()) {
@@ -2963,6 +3037,7 @@ function showInstallBanner(manual = false) {
       <div class="ib-actions">
         ${canPrompt() ? `<button type="button" class="btn btn-primary btn-sm" data-act="install">${tr('Installer', 'Install')}</button>` : ''}
         <button type="button" class="btn btn-ghost btn-sm" data-act="ib-later">${tr('Plus tard', 'Later')}</button>
+        <button type="button" class="link small" data-act="ib-guide">${tr('Guide pas à pas', 'Step-by-step guide')}</button>
         <button type="button" class="link small" data-act="ib-never">${tr('Ne plus proposer', 'Don’t offer again')}</button>
       </div>
     </div>
@@ -3699,6 +3774,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'install-open': closeMenu(); showInstallBanner(true); break;
     case 'ib-later': hideInstallBanner(); if (installPref() !== 'never') setInstallPref(String(Date.now() + 30 * 24 * 3600 * 1000)); break;
+    case 'ib-guide': hideInstallBanner(); location.hash = '#/installer'; break;
     case 'ib-never': hideInstallBanner(); setInstallPref('never'); toast(tr('Le bandeau ne sera plus proposé. Installation possible depuis le menu.', 'The banner won’t be shown again. You can still install from the menu.')); break;
     case 'share-copy': toast((await copyText(appUrl())) ? tr('Lien copié.', 'Link copied.') : tr('Copie impossible sur cet appareil.', 'Copying is not possible on this device.')); break;
     case 'share-app':
@@ -3891,7 +3967,7 @@ function start() {
   route();
   refreshInstallUI();
   if (env.isMobile && !isStandalone() && bannerAllowed()) setTimeout(() => { if (!isStandalone()) showInstallBanner(); }, 2500);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 }

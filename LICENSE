@@ -32,6 +32,10 @@ Composant tiers
 ---------------
 js/vendor/qrcode.js : QR Code Generator for JavaScript, Copyright (c) 2009
 Kazuhiko Arase, sous licence MIT (https://opensource.org/licenses/MIT).
+
+Applications Android et iOS (dossier app/ uniquement, absent du site) : Capacitor
+et ses modules App, Filesystem et Share, Copyright (c) Ionic, sous licence MIT
+(https://opensource.org/licenses/MIT).
 « QR Code » est une marque déposée de DENSO WAVE INCORPORATED.
 
 icons/cc-by-nc-sa.svg : badge officiel de la licence CC BY-NC-SA (dépôt
