@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.rodtrip2.monpcc",
+  "appName": "Mon PCC",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

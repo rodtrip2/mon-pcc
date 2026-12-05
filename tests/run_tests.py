@@ -19,7 +19,7 @@ FR = dict(locale='fr-FR', timezone_id='Europe/Paris')
 EN = dict(locale='en-GB', timezone_id='Europe/London')
 ROUTES = ['#/', '#/demarche', '#/etape/0', '#/etape/6', '#/etape/7', '#/plan', '#/boite-outils', '#/ressources',
           '#/mon-espace-sante', '#/partager', '#/reglages', '#/apropos', '#/confidentialite', '#/crise',
-          '#/entretien', '#/versions', '#/professionnels']
+          '#/entretien', '#/versions', '#/professionnels', '#/installer']
 TESTS = []
 
 
@@ -408,6 +408,82 @@ def alert_someone_from_crisis_screen(ctx, page, errors):
     page.goto(BASE + '#/crise')
     page.wait_for_timeout(300)
     assert page.locator('[data-act=al-send]').count() == 1
+
+
+IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
+ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+
+FAKE_CAPACITOR = """
+window.__shared = [];
+window.Capacitor = {
+  isNativePlatform: () => true,
+  getPlatform: () => 'android',
+  Plugins: {
+    Filesystem: {
+      writeFile: async (o) => ({ uri: 'file:///cache/' + o.path, size: o.data.length }),
+      rmdir: async () => {},
+    },
+    Share: { share: async (o) => { window.__shared.push(o); return {}; } },
+  },
+};
+"""
+
+
+@test
+def installation_guide(ctx, page, errors):
+    """Guide d'installation : iPhone en premier sur iPhone, Android en premier sur Android, accessible depuis le bandeau et les Réglages."""
+    for lang, ua in (('fr', IPHONE_UA), ('en', IPHONE_UA), ('fr', ANDROID_UA)):
+        c = ctx.browser.new_context(**(FR if lang == 'fr' else EN), viewport={'width': 390, 'height': 844},
+                                    user_agent=ua, is_mobile=True, has_touch=True)
+        p = c.new_page()
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        p.goto(BASE)
+        p.wait_for_selector('#install-banner:not([hidden])', timeout=6000)
+        p.click('#install-banner [data-act=ib-guide]')
+        p.wait_for_url('**#/installer')
+        assert p.is_hidden('#install-banner')
+        first = p.locator('#app section.card[id]').first.get_attribute('id')
+        text = p.inner_text('#app')
+        if ua == IPHONE_UA:
+            assert first == 'iphone', first
+            assert ('Sur l’écran d’accueil' in text) if lang == 'fr' else ('Add to Home Screen' in text)
+            assert ('Exporter une sauvegarde' in text) if lang == 'fr' else ('Export a backup' in text)
+        else:
+            assert first == 'android', first
+        p.goto(BASE + '#/reglages')
+        p.click('a[href="#/installer"]')
+        p.wait_for_url('**#/installer')
+        if ua == IPHONE_UA:
+            p.click('#iphone a[href="#/reglages/sauvegarde"]')
+            p.wait_for_url('**#/reglages/sauvegarde')
+            p.wait_for_selector('#sauvegarde', state='visible')
+        c.close()
+
+
+@test
+def native_app_adaptations(ctx, page, errors):
+    """Dans l'application (Capacitor simulé) : partage natif à la place du téléchargement, adresse publique, pas d'installation proposée."""
+    c = ctx.browser.new_context(**FR, viewport={'width': 390, 'height': 844}, user_agent=ANDROID_UA, is_mobile=True, has_touch=True)
+    c.add_init_script(FAKE_CAPACITOR)
+    p = c.new_page()
+    p.on('pageerror', lambda e: errors.append(str(e)))
+    seed(p, {'version': 'adulte', 'difficultes': ['x']})
+    assert p.evaluate('document.documentElement.dataset.native') == 'android'
+    p.wait_for_timeout(3000)
+    assert p.is_hidden('#install-banner'), 'pas de bandeau d’installation dans l’application'
+    p.goto(BASE + '#/reglages')
+    assert 'Mon PCC est installé sur cet appareil' in p.inner_text('#app')
+    assert p.locator('[data-act=ex-offline]').count() == 0
+    p.click('[data-act=export]')
+    wait_until(p, 'window.__shared.length === 1')
+    shared = p.evaluate('window.__shared[0]')
+    assert len(shared['files']) == 1 and shared['files'][0].startswith('file:///cache/partage/'), shared
+    assert shared['files'][0].endswith('.json')
+    p.goto(BASE + '#/partager')
+    p.wait_for_timeout(300)
+    assert 'rodtrip2.github.io/mon-pcc' in p.inner_text('#app')
+    assert p.evaluate("import('./js/exercises.js').then(m => m.BOUSSOLE_BASE)") == 'https://rodtrip2.github.io/ma-boussole-bien-etre/'
+    c.close()
 
 
 def main():

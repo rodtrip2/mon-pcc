@@ -1,0 +1,24 @@
+{
+  "name": "mon-pcc-app",
+  "private": true,
+  "description": "Applications Android et iOS de Mon PCC (Capacitor). Le site, à la racine du dépôt, reste sans compilation : ce dossier ne fait que l'emballer.",
+  "license": "CC-BY-NC-SA-4.0",
+  "type": "module",
+  "scripts": {
+    "www": "node scripts/copy-www.mjs",
+    "sync": "npm run www && cap sync",
+    "android:apk": "npm run sync && cd android && ./gradlew assembleRelease",
+    "android:debug": "npm run sync && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/share": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  }
+}

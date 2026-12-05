@@ -1,8 +1,15 @@
-# Met à jour automatiquement les actions GitHub utilisées par les tests
-# (Mon PCC n'a aucune autre dépendance à surveiller).
+# Met à jour automatiquement les actions GitHub et les modules de l'application Android/iOS (dossier app/).
+# Le site lui-même n'a aucune dépendance à surveiller.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: monthly
+    groups:
+      capacitor:
+        patterns: ['@capacitor/*']
