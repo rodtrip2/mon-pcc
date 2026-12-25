@@ -9,7 +9,7 @@ import * as media from './media.js';
 import { isNative } from './native.js';
 
 /** Passer à true sur l'ancien site, une fois la nouvelle adresse en ligne et vérifiée. Sans effet ailleurs. */
-export const MOVED = false;
+export const MOVED = true;
 
 const OLD_ORIGIN = 'https://rodtrip2.github.io';
 export const NEW_BASE = 'https://mes-reperes.github.io/mon-pcc/';
